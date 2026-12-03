@@ -777,14 +777,15 @@ def none32Loop_14 (k : ℕ) : ℕ → List ℕ → List ℕ → List ℕ → ℕ
 weights, and `32`-bit parity extensions (`x = 30, 31`) across all `14` planes at row `r`. -/
 def checkKeep9InnerRow (r : ℕ) (pRow : Array ℕ) : Bool :=
   OuterWeights.withForcedList pRow.toList fun pList ↦
-  OuterWeights.withForcedList (OuterWeights.unpackAltPairs 32 30 512 pList 0) fun pairs ↦
+  OuterWeights.withForcedAltBinTrie
+    (OuterWeights.AltBinTrie.ofPairs 5 (OuterWeights.unpackAltPairs 32 30 512 pList 0)) fun bins ↦
   withForced14NatList (evalAllPlanesRow32_14 r) fun rowWords ↦
   Nat.beq pList.length 30 &&
   OuterWeights.allWithIdx (fun j raw ↦
     Nat.blt (raw % 32) 30 && Nat.blt raw 16384 &&
     RankReducedPrepMid.checkRowWordsAt j raw rowWords 0) pList 0 &&
   OuterWeights.allWithIdx (fun b raw ↦
-    Nat.beq ((raw / 32) % 512 + OuterWeights.sumAltPairs b pairs)
+    Nat.beq ((raw / 32) % 512 + bins.get 5 b)
       (OuterWeights.natAbsOffset (OuterWeights.innerWeightAt r b))) pList 0 &&
   allLt14Data 14 (fun k ↦
     Nat.beq (nthZero14 rowWords k) (extMask32_14 (nthZero14 rowWords k)))
@@ -963,16 +964,21 @@ theorem keep9InnerAliasTable_bin_sum (rc : Fin 126) (b : Fin 30) :
       OuterWeights.innerTargetWeight rc b := by
   have hrow := checkKeep9InnerRow_of_rc rc
   unfold checkKeep9InnerRow at hrow
-  simp only [withForcedList_eq_14data, withForced14NatList_eq, Array.length_toList,
-    Bool.and_eq_true, Nat.beq_eq] at hrow
+  simp only [withForcedList_eq_14data, OuterWeights.withForcedAltBinTrie_eq,
+    withForced14NatList_eq, Array.length_toList, Bool.and_eq_true, Nat.beq_eq] at hrow
   obtain ⟨⟨⟨hsz, _⟩, hbin⟩, _⟩ := hrow
   set pRow := keep9InnerAliasPacked.getD rc.val #[]
   have hb : b.val < pRow.size := by
     rw [hsz]
     exact b.isLt
+  have hpairs : ∀ p ∈ OuterWeights.unpackAltPairs 32 30 512 pRow.toList 0, p.1 < 2 ^ 5 :=
+    fun p hp ↦ lt_trans
+      (OuterWeights.unpackAltPairs_fst_lt 32 30 512 pRow.toList 0
+        (by simp [Array.length_toList, hsz]) p hp)
+      (by decide)
   have h := OuterWeights.allWithIdx_array_getD hbin hb 0
-  simp only [Nat.beq_eq, sumAltPairs_unpackInner_14, OuterWeights.natAbsOffset_eq,
-    OuterWeights.innerWeightAt] at h
+  simp only [Nat.beq_eq, OuterWeights.AltBinTrie.get_ofPairs 5 _ b.val hpairs (by omega),
+    sumAltPairs_unpackInner_14, OuterWeights.natAbsOffset_eq, OuterWeights.innerWeightAt] at h
   have h1 : (∑ j : Fin 30, if j = b then (keep9InnerAliasTable rc j).keep else 0) =
       ((pRow.getD b.val 0) / 32) % 512 := by
     simp [Finset.sum_ite_eq', keep9InnerAliasTable, AliasTableEngine.unpackPackedEntry, pRow]
@@ -1293,8 +1299,8 @@ theorem sp14EvalRow32_lt30_eq (k : Fin 14) (rc : Fin 126) (j : Fin 30) :
     (evalRow32AtNat_14 rc.val k).testBit j.val = keep9InnerAliasBits rc j k := by
   have hrow := checkKeep9InnerRow_of_rc rc
   unfold checkKeep9InnerRow at hrow
-  simp only [withForcedList_eq_14data, withForced14NatList_eq, Array.length_toList,
-    Bool.and_eq_true, Nat.beq_eq] at hrow
+  simp only [withForcedList_eq_14data, OuterWeights.withForcedAltBinTrie_eq,
+    withForced14NatList_eq, Array.length_toList, Bool.and_eq_true, Nat.beq_eq] at hrow
   obtain ⟨⟨⟨hsz, hall⟩, _⟩, _⟩ := hrow
   set pRow := keep9InnerAliasPacked.getD rc.val #[]
   have hj : j.val < pRow.size := by
@@ -1326,8 +1332,8 @@ theorem sp14EvalBool_some_eq (k : Fin 14) (rc : Fin 126) (x : Fin (2 ^ 5)) :
     sp14EvalBool k (some rc) x = extCol24Bool (fun y ↦ keep9InnerAliasBits rc y k) x := by
   have hrow := checkKeep9InnerRow_of_rc rc
   unfold checkKeep9InnerRow at hrow
-  simp only [withForcedList_eq_14data, withForced14NatList_eq, Array.length_toList,
-    Bool.and_eq_true, Nat.beq_eq] at hrow
+  simp only [withForcedList_eq_14data, OuterWeights.withForcedAltBinTrie_eq,
+    withForced14NatList_eq, Array.length_toList, Bool.and_eq_true, Nat.beq_eq] at hrow
   obtain ⟨_, hparAll⟩ := hrow
   have hpar := allLt14Data_spec hparAll k.val k.isLt
   rw [Nat.beq_eq, evalAllPlanesRow32_14_eq_ofFn, nthZero14_ofFn] at hpar

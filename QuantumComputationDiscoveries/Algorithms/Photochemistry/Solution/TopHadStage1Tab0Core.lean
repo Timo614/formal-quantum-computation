@@ -903,6 +903,86 @@ theorem applyD8BoxFast_eq (b : Box2DS) (sym : Nat) : applyD8BoxFast b sym = appl
     cases Nat.beq (Nat.mod (Nat.div sym 2) 4) 0 <;> cases Nat.beq (Nat.mod (Nat.div sym 2) 4) 2 <;>
         rfl
 
+/-- Scale a signed-magnitude number by a nonnegative coordinate. -/
+def scaleCoord (k : Nat) (a : SInt) : SInt := ⟨a.isNeg, k * a.mag⟩
+
+private theorem scaleCoord_eq (k : Nat) (a : SInt) :
+    scaleCoord k a = sMul ⟨false, k⟩ a := by cases a <;> rfl
+
+private theorem lePosPos (a b : Nat) :
+    sLe ⟨false, a⟩ ⟨false, b⟩ = decide (a ≤ b) := by
+  have cmp : a.ble b = decide (a ≤ b) := Bool.eq_iff_iff.mpr (by simp)
+  apply Bool.eq_iff_iff.mpr
+  by_cases h : a ≤ b <;> simp [sLe, sSub, sAdd, sNeg, cmp, h] <;> omega
+
+private theorem leNegNeg (a b : Nat) :
+    sLe ⟨true, a⟩ ⟨true, b⟩ = decide (b ≤ a) := by
+  have cmp : a.ble b = decide (a ≤ b) := Bool.eq_iff_iff.mpr (by simp)
+  apply Bool.eq_iff_iff.mpr
+  by_cases h : a ≤ b <;> simp [sLe, sSub, sAdd, sNeg, cmp, h] <;> omega
+
+private theorem lePosNeg (a b : Nat) :
+    sLe ⟨false, a⟩ ⟨true, b⟩ = decide (b + a = 0) := by
+  change (b + a).beq 0 = decide (b + a = 0)
+  exact Bool.eq_iff_iff.mpr (by simp [Nat.beq_eq])
+
+private theorem leNegPos (a b : Nat) :
+    sLe ⟨true, a⟩ ⟨false, b⟩ = true := rfl
+
+private theorem scaleCoord_le {k : Nat} (hk : 0 < k) (a b : SInt) :
+    sLe (scaleCoord k a) (scaleCoord k b) = sLe a b := by
+  have hle (u v : Nat) : (k * u ≤ k * v) = (u ≤ v) :=
+    propext ⟨fun h => Nat.le_of_mul_le_mul_left h hk, Nat.mul_le_mul_left k⟩
+  rcases a with ⟨_ | _, a⟩ <;> rcases b with ⟨_ | _, b⟩ <;>
+    simp [scaleCoord, lePosPos, leNegNeg, lePosNeg, leNegPos, hle, Nat.add_eq_zero_iff,
+      Nat.mul_eq_zero, Nat.ne_of_gt hk]
+
+private theorem minScaledPos {k : Nat} (hk : 0 < k) (a b : SInt) :
+    sMin (scaleCoord k a) (scaleCoord k b) = scaleCoord k (sMin a b) := by
+  simp only [sMin, scaleCoord_le hk]
+  cases sLe a b <;> rfl
+
+private theorem minScaledZero (a b : SInt) :
+    sMin (scaleCoord 0 a) (scaleCoord 0 b) = ⟨a.isNeg, 0⟩ := by
+  rcases a with ⟨_ | _, a⟩ <;> rcases b with ⟨_ | _, b⟩ <;>
+    simp [sMin, scaleCoord, lePosPos, lePosNeg, leNegPos, leNegNeg]
+
+/-- Minimum product on a nonnegative coordinate interval. Preserve the original
+left-biased sign when all minimal products are zero at the left endpoint. -/
+noncomputable def minCoordProduct (lo w : Nat) (a b : SInt) : SInt :=
+  let m := sMinFast a b
+  if lo == 0 then
+    if m.isNeg && m.mag != 0 && w != 0 then scaleCoord w m else ⟨a.isNeg, 0⟩
+  else scaleCoord (if m.isNeg then lo + w else lo) m
+
+theorem minCoordProduct_eq (lo w : Nat) (a b : SInt) :
+    minCoordProduct lo w a b = sMin4
+      (sMul ⟨false, lo⟩ a) (sMul ⟨false, lo⟩ b)
+      (sMul ⟨false, lo + w⟩ a) (sMul ⟨false, lo + w⟩ b) := by
+  simp only [minCoordProduct, sMinFast_eq, sMin4, ← scaleCoord_eq]
+  by_cases h : lo = 0
+  · subst lo
+    simp only [Nat.zero_add, beq_self_eq_true, ite_true, minScaledZero]
+    cases w with
+    | zero =>
+      rw [minScaledZero]
+      cases a.isNeg <;> simp [sMin, lePosPos, leNegNeg]
+    | succ w =>
+      rw [minScaledPos (Nat.zero_lt_succ w)]
+      generalize sMin a b = m
+      rcases m with ⟨_ | _, m⟩ <;> cases s : a.isNeg <;> cases m <;>
+        simp [scaleCoord, sMin, lePosPos, leNegNeg, lePosNeg, leNegPos, Nat.mul_eq_zero]
+  · have hpos : 0 < lo := Nat.pos_of_ne_zero h
+    have hhi : 0 < lo + w := by omega
+    rw [minScaledPos hpos, minScaledPos hhi]
+    generalize sMin a b = m
+    rcases m with ⟨_ | _, m⟩
+    · have hc : lo * m ≤ (lo + w) * m := Nat.mul_le_mul_right m (by omega)
+      simp [scaleCoord, sMin, h, lePosPos, hc]
+    · have hc : lo * m ≤ (lo + w) * m := Nat.mul_le_mul_right m (by omega)
+      simp [scaleCoord, sMin, h, leNegNeg]
+      split <;> simp_all <;> omega
+
 noncomputable def checkDetBoxFast (x0 y0 w rNumSq rScaleSq : Nat) (rawBox : Box2DS)
     (sym : Nat) : Bool :=
   @Bool.rec (fun _ => Bool) false
@@ -911,9 +991,8 @@ noncomputable def checkDetBoxFast (x0 y0 w rNumSq rScaleSq : Nat) (rawBox : Box2
       let y0s := SInt.mk false y0; let y1s := SInt.mk false (Nat.add y0 w);
       let bsSq := SInt.mk false (nat_lit 20282409603651670423947251286016);
       let dotMin :=
-          sAddFast (sAddFast bsSq (sMin4Fast (sMulFast x0s wx0) (sMulFast x0s wx1)
-          (sMulFast x1s wx0) (sMulFast x1s wx1))) (sMin4Fast (sMulFast y0s wy0) (sMulFast y0s wy1)
-          (sMulFast y1s wy0) (sMulFast y1s wy1))
+          sAddFast (sAddFast bsSq (minCoordProduct x0 w wx0 wx1))
+            (minCoordProduct y0 w wy0 wy1)
       @Bool.rec (fun _ => Bool) false
         (let dxMax := sintMaxFast (sAbsFast (sSubFast x0s wx1)) (sAbsFast (sSubFast x1s wx0))
          let dyMax := sintMaxFast (sAbsFast (sSubFast y0s wy1)) (sAbsFast (sSubFast y1s wy0))
@@ -932,7 +1011,7 @@ theorem checkDetBoxFast_eq (x0 y0 w rNumSq rScaleSq : Nat) (rawBox : Box2DS)
   have h8 : Nat.blt sym (nat_lit 8) = Nat.blt sym 8 := rfl;
   have hbs : SInt.mk false (nat_lit 20282409603651670423947251286016) = sMul boxScaleS boxScaleS :=
       rfl; dsimp only; rw [h8]; simp only [hbs, bool_rec_false_eq_and, sintMaxFast_eq2, sAbsFast_eq,
-      sSubFast_eq, sAddFast_eq, sMin4Fast_eq, sMulFast_eq, sPosFast_eq, sLeFast_eq]
+      sSubFast_eq, sAddFast_eq, minCoordProduct_eq, sMulFast_eq, sPosFast_eq, sLeFast_eq] <;> rfl
 noncomputable def checkDetLeafFast (biasB shiftB maskB x0 y0 w rNumSq rScaleSq : Nat)
     (boxes : BTree (BTree Nat)) (u : Nat) : Bool :=
     forest256WithFast boxes (Nat.shiftRight u (nat_lit 3))

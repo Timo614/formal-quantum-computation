@@ -186,6 +186,197 @@ def sumAltPairs (b : ℕ) : List (ℕ × ℕ) → ℕ
     | true => p.2 + sumAltPairs b rest
     | false => sumAltPairs b rest
 
+/-- Proof-free fixed-depth binary radix trie accumulating alternate-branch weights by destination
+key, avoiding `Std.TreeMap` proof-term overhead during `decide +kernel` reduction. -/
+inductive AltBinTrie where
+  /-- Empty subtrie (all bins zero). -/
+  | empty : AltBinTrie
+  /-- Leaf holding the accumulated bin weight at depth `0`. -/
+  | leaf : ℕ → AltBinTrie
+  /-- Internal branch splitting on the least-significant remaining key bit. -/
+  | branch : AltBinTrie → AltBinTrie → AltBinTrie
+
+/-- Add `weight` to bin `key` in a depth-`d` binary radix trie. -/
+def AltBinTrie.add : ℕ → ℕ → ℕ → AltBinTrie → AltBinTrie
+  | 0, _, weight, .empty => .leaf weight
+  | 0, _, weight, .leaf v => .leaf (v + weight)
+  | 0, _, _, .branch l r => .branch l r
+  | d + 1, key, weight, .empty =>
+    match Nat.beq (Nat.land key 1) 0 with
+    | true => .branch (AltBinTrie.add d (Nat.shiftRight key 1) weight .empty) .empty
+    | false => .branch .empty (AltBinTrie.add d (Nat.shiftRight key 1) weight .empty)
+  | _ + 1, _, _, .leaf v => .leaf v
+  | d + 1, key, weight, .branch l r =>
+    match Nat.beq (Nat.land key 1) 0 with
+    | true => .branch (AltBinTrie.add d (Nat.shiftRight key 1) weight l) r
+    | false => .branch l (AltBinTrie.add d (Nat.shiftRight key 1) weight r)
+
+/-- Look up accumulated weight for `key` in a depth-`d` binary radix trie (`0` if absent). -/
+def AltBinTrie.get : ℕ → ℕ → AltBinTrie → ℕ
+  | _, _, .empty => 0
+  | _, _, .leaf v => v
+  | 0, _, .branch _ _ => 0
+  | d + 1, key, .branch l r =>
+    match Nat.beq (Nat.land key 1) 0 with
+    | true => AltBinTrie.get d (Nat.shiftRight key 1) l
+    | false => AltBinTrie.get d (Nat.shiftRight key 1) r
+
+/-- Accumulate all `(destination, weight)` pairs into a depth-`d` binary radix trie. -/
+def AltBinTrie.ofPairs (d : ℕ) : List (ℕ × ℕ) → AltBinTrie
+  | [] => .empty
+  | (key, weight) :: rest => (AltBinTrie.ofPairs d rest).add d key weight
+
+/-- Force an `AltBinTrie` spine once in CPS before passing it to `k`; equals `k t`. -/
+def withForcedAltBinTrie {β : Type*} (t : AltBinTrie) (k : AltBinTrie → β) : β :=
+  match t with
+  | .empty => k .empty
+  | .leaf v => k (.leaf v)
+  | .branch l r =>
+    withForcedAltBinTrie l fun l' ↦
+    withForcedAltBinTrie r fun r' ↦
+    k (.branch l' r')
+
+theorem withForcedAltBinTrie_eq {β : Type*} (t : AltBinTrie) (k : AltBinTrie → β) :
+    withForcedAltBinTrie t k = k t := by
+  induction t generalizing k with
+  | empty => rfl
+  | leaf _ => rfl
+  | branch l r ihl ihr =>
+    simp [withForcedAltBinTrie, ihl, ihr]
+
+/-- Depth invariant for `AltBinTrie`: leaves sit at depth `0` and branches at depth `d + 1`. -/
+def AltBinTrie.WF : ℕ → AltBinTrie → Prop
+  | _, .empty => True
+  | 0, .leaf _ => True
+  | _ + 1, .leaf _ => False
+  | 0, .branch _ _ => False
+  | d + 1, .branch l r => AltBinTrie.WF d l ∧ AltBinTrie.WF d r
+
+private theorem AltBinTrie.wf_empty (d : ℕ) : AltBinTrie.WF d .empty := by
+  cases d <;> trivial
+
+private theorem AltBinTrie.wf_add :
+    ∀ (d key weight : ℕ) (t : AltBinTrie),
+      AltBinTrie.WF d t → AltBinTrie.WF d (t.add d key weight)
+  | 0, _, _, .empty, _ => trivial
+  | 0, _, _, .leaf _, _ => trivial
+  | 0, _, _, .branch _ _, h => h
+  | d + 1, key, weight, .empty, _ => by
+    dsimp only [AltBinTrie.add]
+    cases Nat.beq (Nat.land key 1) 0
+    · exact ⟨AltBinTrie.wf_empty d, AltBinTrie.wf_add d _ _ .empty (AltBinTrie.wf_empty d)⟩
+    · exact ⟨AltBinTrie.wf_add d _ _ .empty (AltBinTrie.wf_empty d), AltBinTrie.wf_empty d⟩
+  | _ + 1, _, _, .leaf _, h => h
+  | d + 1, key, weight, .branch l r, ⟨hl, hr⟩ => by
+    dsimp only [AltBinTrie.add]
+    cases Nat.beq (Nat.land key 1) 0
+    · exact ⟨hl, AltBinTrie.wf_add d _ _ r hr⟩
+    · exact ⟨AltBinTrie.wf_add d _ _ l hl, hr⟩
+
+private theorem AltBinTrie.wf_ofPairs (d : ℕ) :
+    ∀ pairs : List (ℕ × ℕ), AltBinTrie.WF d (AltBinTrie.ofPairs d pairs)
+  | [] => AltBinTrie.wf_empty d
+  | (key, weight) :: rest => AltBinTrie.wf_add d key weight _ (AltBinTrie.wf_ofPairs d rest)
+
+private theorem AltBinTrie.get_add :
+    ∀ (d key b weight : ℕ) (t : AltBinTrie),
+      AltBinTrie.WF d t → key < 2 ^ d → b < 2 ^ d →
+      (t.add d key weight).get d b =
+        (if key = b then weight else 0) + t.get d b
+  | 0, key, b, weight, t, hwf, hk, hb => by
+    have hk0 : key = 0 := by omega
+    have hb0 : b = 0 := by omega
+    subst hk0; subst hb0
+    cases t with
+    | empty => simp [AltBinTrie.add, AltBinTrie.get]
+    | leaf v => simp [AltBinTrie.add, AltBinTrie.get, Nat.add_comm]
+    | branch _ _ => exact False.elim hwf
+  | d + 1, key, b, weight, t, hwf, hk, hb => by
+    have hland : ∀ n : ℕ, Nat.land n 1 = n % 2 := fun n ↦ by
+      simp [Nat.and_one_is_mod]
+    have hshr : ∀ n : ℕ, Nat.shiftRight n 1 = n / 2 := fun n ↦ by
+      simp [Nat.shiftRight_eq_div_pow]
+    have hk' : Nat.shiftRight key 1 < 2 ^ d := by rw [hshr]; omega
+    have hb' : Nat.shiftRight b 1 < 2 ^ d := by rw [hshr]; omega
+    have hkey_eq : key = b ↔
+        (Nat.beq (Nat.land key 1) 0 = Nat.beq (Nat.land b 1) 0) ∧
+          Nat.shiftRight key 1 = Nat.shiftRight b 1 := by
+      rw [hland, hland, hshr, hshr]
+      constructor
+      · intro h; subst h; exact ⟨rfl, rfl⟩
+      · rintro ⟨hmod, hdiv⟩
+        have h1 : key % 2 < 2 := Nat.mod_lt _ (by decide)
+        have h2 : b % 2 < 2 := Nat.mod_lt _ (by decide)
+        have hm : key % 2 = b % 2 := by
+          by_cases hk0 : key % 2 = 0 <;> by_cases hb0 : b % 2 = 0
+          · omega
+          · have htk : Nat.beq (key % 2) 0 = true := Nat.beq_eq.mpr hk0
+            have hfb : Nat.beq (b % 2) 0 = false := Bool.eq_false_iff.mpr (mt Nat.beq_eq.mp hb0)
+            rw [htk, hfb] at hmod; exact Bool.noConfusion hmod
+          · have hfk : Nat.beq (key % 2) 0 = false := Bool.eq_false_iff.mpr (mt Nat.beq_eq.mp hk0)
+            have htb : Nat.beq (b % 2) 0 = true := Nat.beq_eq.mpr hb0
+            rw [hfk, htb] at hmod; exact Bool.noConfusion hmod
+          · omega
+        omega
+    have hgetE : AltBinTrie.get d (Nat.shiftRight b 1) .empty = 0 := by cases d <;> rfl
+    cases t with
+    | empty =>
+      dsimp only [AltBinTrie.add]
+      cases hkb : Nat.beq (Nat.land key 1) 0 <;> cases hbb : Nat.beq (Nat.land b 1) 0
+      · simp only [AltBinTrie.get, hbb, hkey_eq, hkb, true_and]
+        exact (AltBinTrie.get_add d _ _ weight .empty (AltBinTrie.wf_empty d) hk' hb').trans
+          (by rw [hgetE])
+      · simp only [AltBinTrie.get, hbb, hkey_eq, hkb, Bool.false_eq_true, false_and, ↓reduceIte,
+          Nat.zero_add]
+      · simp only [AltBinTrie.get, hbb, hkey_eq, hkb, Bool.true_eq_false, false_and, ↓reduceIte,
+          Nat.zero_add]
+      · simp only [AltBinTrie.get, hbb, hkey_eq, hkb, true_and]
+        exact (AltBinTrie.get_add d _ _ weight .empty (AltBinTrie.wf_empty d) hk' hb').trans
+          (by rw [hgetE])
+    | leaf _ => exact False.elim hwf
+    | branch l r =>
+      obtain ⟨hl, hr⟩ := hwf
+      dsimp only [AltBinTrie.add]
+      cases hkb : Nat.beq (Nat.land key 1) 0 <;> cases hbb : Nat.beq (Nat.land b 1) 0
+      · simp only [AltBinTrie.get, hbb, hkey_eq, hkb, true_and]
+        exact AltBinTrie.get_add d _ _ _ r hr hk' hb'
+      · simp only [AltBinTrie.get, hbb, hkey_eq, hkb, Bool.false_eq_true, false_and, ↓reduceIte,
+          Nat.zero_add]
+      · simp only [AltBinTrie.get, hbb, hkey_eq, hkb, Bool.true_eq_false, false_and, ↓reduceIte,
+          Nat.zero_add]
+      · simp only [AltBinTrie.get, hbb, hkey_eq, hkb, true_and]
+        exact AltBinTrie.get_add d _ _ _ l hl hk' hb'
+
+theorem AltBinTrie.get_ofPairs (d : ℕ) (pairs : List (ℕ × ℕ)) (b : ℕ)
+    (hpairs : ∀ p ∈ pairs, p.1 < 2 ^ d) (hb : b < 2 ^ d) :
+    (AltBinTrie.ofPairs d pairs).get d b = sumAltPairs b pairs := by
+  induction pairs with
+  | nil => simp [AltBinTrie.ofPairs, AltBinTrie.get, sumAltPairs]
+  | cons p ps ih =>
+    obtain ⟨key, weight⟩ := p
+    have hkey : key < 2 ^ d := hpairs (key, weight) (by simp)
+    have hps : ∀ q ∈ ps, q.1 < 2 ^ d := fun q hq ↦ hpairs q (by simp [hq])
+    dsimp only [AltBinTrie.ofPairs, sumAltPairs]
+    rw [AltBinTrie.get_add d key b weight _ (AltBinTrie.wf_ofPairs d ps) hkey hb, ih hps]
+    by_cases h : key = b
+    · subst h; simp
+    · have hne : Nat.beq key b = false := Bool.eq_false_iff.mpr (mt Nat.beq_eq.mp h)
+      simp [h, hne]
+
+theorem unpackAltPairs_fst_lt (S M C : ℕ) :
+    ∀ (xs : List ℕ) (j : ℕ), j + xs.length ≤ M →
+      ∀ p ∈ unpackAltPairs S M C xs j, p.1 < M
+  | [], _, _, _, hp => by simp [unpackAltPairs] at hp
+  | raw :: rest, j, hj, p, hp => by
+    simp only [List.length_cons] at hj
+    simp only [unpackAltPairs, List.mem_cons] at hp
+    rcases hp with rfl | hrest
+    · dsimp only
+      cases h : Nat.blt (raw % S) M
+      · simp; omega
+      · simpa using Nat.blt_eq.mp h
+    · exact unpackAltPairs_fst_lt S M C rest (j + 1) (by omega) p hrest
+
 /-- Pure-`ℕ` kernel-primitive outer weight for `x < 184`. -/
 def outerWeightFast (x : ℕ) : ℕ :=
   cond (Nat.blt x 58)

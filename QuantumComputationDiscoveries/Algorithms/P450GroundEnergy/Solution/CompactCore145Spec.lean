@@ -212,14 +212,16 @@ def compactExtPreCircuit (d : ℕ) (hd : d ≤ 10) (actFlipMask : Fin 145 → Bo
   let L := extCanLayout d hd
   flipAct145Circuit actFlipMask L ;;ᶜ Circuit.X L.wOne ;;ᶜ
     zMaskAct145Circuit negMask L ;;ᶜ
-    Lac2Fused184Select.fanoutActIdxCircuit 8 145 L.wOne L.rSelPair8 L.rOneHot145
+    Lac2Fused184Select.fanoutActIdx145TreeCircuit L.wOne L.rSelPair8 L.rOneHot145
       (fun g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i)
+      (fun i ↦ rest14_ne_pair L 0 i)
 /-- Post-cascade Clifford glue on `extCanLayout d hd`. -/
 def compactExtPostCircuit (d : ℕ) (hd : d ≤ 10) (actFlipMask : Fin 145 → Bool) :
     Circuit (mCanCore d + d) :=
   let L := extCanLayout d hd
-  Lac2Fused184Select.fanoutActIdxCircuit 8 145 L.wOne L.rSelPair8 L.rOneHot145
-      (fun g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i) ;;ᶜ
+  Lac2Fused184Select.fanoutActIdx145TreeCircuit L.wOne L.rSelPair8 L.rOneHot145
+      (fun g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i)
+      (fun i ↦ rest14_ne_pair L 0 i) ;;ᶜ
     Circuit.X L.wOne ;;ᶜ flipAct145Circuit actFlipMask L
 theorem inLeftCircuitB_seq {m d : ℕ} {c₁ c₂ : Circuit (m + d)} (h₁ : inLeftCircuitB m d c₁ = true)
     (h₂ : inLeftCircuitB m d c₂ = true) : inLeftCircuitB m d (c₁ ;;ᶜ c₂) = true := by
@@ -268,6 +270,36 @@ theorem inLeftCircuitB_xorOneHot (m d : ℕ) :
         (inLeftCircuitB_xorOneHot m d k G (OneHotSimulates.regInit rIdx) rOH
           (fun i g ↦ hne i.castSucc g) (fun i ↦ hI i.castSucc) hO)
         (inLeftCircuitB_xorFiltered m d G _ rOH _ (hne (Fin.last k)) hO (hI _))
+theorem inLeftCircuitB_cnotSchedule154 (m d : ℕ) :
+    ∀ (gates : List (ℕ × ℕ)) (r : QRegister 154 (m + d)),
+      (∀ k : Fin 154, (r k).val < m) →
+      inLeftCircuitB m d (Lac2Fused184Select.cnotSchedule154Circuit gates r) = true
+  | [], _, _ => rfl
+  | (_, _) :: rest, r, hr => by
+      dsimp only [Lac2Fused184Select.cnotSchedule154Circuit]
+      refine inLeftCircuitB_seq ?_ (inLeftCircuitB_cnotSchedule154 m d rest r hr)
+      split_ifs
+      · exact inLeftCircuitB_CNOT _ _ _ (hr _) (hr _)
+      · rfl
+      · rfl
+      · rfl
+theorem inLeftCircuitB_fanoutActIdx145Tree (m d : ℕ) (wAct : Wire (m + d))
+    (rIdx : QRegister 8 (m + d)) (rOH : QRegister 145 (m + d))
+    (hOH_act : ∀ g : Fin 145, rOH g ≠ wAct)
+    (hOH_idx : ∀ i : Fin 8, ∀ g : Fin 145, rOH g ≠ rIdx i)
+    (hActIdx : ∀ i : Fin 8, wAct ≠ rIdx i)
+    (hA : wAct.val < m) (hI : ∀ i, (rIdx i).val < m) (hO : ∀ g, (rOH g).val < m) :
+    inLeftCircuitB m d
+      (Lac2Fused184Select.fanoutActIdx145TreeCircuit wAct rIdx rOH hOH_act hOH_idx hActIdx) =
+      true := by
+  refine inLeftCircuitB_cnotSchedule154 m d _ _ fun k ↦ ?_
+  change (if hk : k.val < 145 then rOH ⟨k.val, hk⟩
+    else if k.val = 145 then wAct
+    else rIdx ⟨k.val - 146, by omega⟩).val < m
+  split_ifs
+  · exact hO _
+  · exact hA
+  · exact hI _
 theorem inLeft_compactExtGlue (d : ℕ) (hd : d ≤ 10) (actFlipMask : Fin 145 → Bool)
     (negMask : Fin 145 → Bool) :
     inLeftDynB (mCanCore d) d (dEnc145Dyn () (extCanLayout d hd)) = true ∧
@@ -292,11 +324,11 @@ theorem inLeft_compactExtGlue (d : ℕ) (hd : d ≤ 10) (actFlipMask : Fin 145 �
     rw [Phase2Bal161Layout.wPh, L.rGivRest14_eq]; exact hf _ (Or.inl (by dsimp; omega))
   have hFlip : inLeftCircuitB (mCanCore d) d (flipAct145Circuit actFlipMask L) = true :=
     inLeftCircuitB_cnotMaskReg _ _ 145 _ _ _ _ hOH hAct
-  have hFan : inLeftCircuitB (mCanCore d) d (Lac2Fused184Select.fanoutActIdxCircuit 8 145 L.wOne
-      L.rSelPair8 L.rOneHot145 (fun g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i)) =
-      true :=
-    inLeftCircuitB_seq (inLeftCircuitB_xorFiltered _ _ 145 _ _ _ _ hOH hOne)
-      (inLeftCircuitB_xorOneHot _ _ 8 145 _ _ _ hPair hOH)
+  have hFan : inLeftCircuitB (mCanCore d) d
+      (Lac2Fused184Select.fanoutActIdx145TreeCircuit L.wOne L.rSelPair8 L.rOneHot145
+        (fun g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i)
+        (fun i ↦ rest14_ne_pair L 0 i)) = true :=
+    inLeftCircuitB_fanoutActIdx145Tree _ _ _ _ _ _ _ _ hOne hPair hOH
   have hZ : inLeftCircuitB (mCanCore d) d (zMaskAct145Circuit negMask L) = true := by
     simp [zMaskAct145Circuit, Solution.CircuitModular.UnsignedGivens.czCircuit, inLeftCircuitB,
       inLeftCircuitB_cnotMaskReg _ _ 145 _ _ _ _ hOH hPh, hPh, hAct]
@@ -357,7 +389,7 @@ theorem onRegister_trimLeftReg_compactCanCoreUnitDyn (d : ℕ) (hd : d ≤ 10)
     compactCoreTCount, DynamicCircuit.count]
   simp only [DynamicCircuit.count_onRegister, Circuit.count_seq, count_dEnc145Dyn_t,
     count_dDec145Dyn_t, count_flipAct145Circuit_t, count_zMaskAct145Circuit_t,
-    Lac2Fused184Select.count_fanoutActIdxCircuit_t, count_compactLac2CascadeCtrl22Dyn_t]
+    Lac2Fused184Select.count_fanoutActIdx145TreeCircuit_t, count_compactLac2CascadeCtrl22Dyn_t]
   have hX : (Circuit.X (extCanLayout d hd).wOne).count .T = 0 := rfl
   rw [hX]; omega
 attribute [irreducible] compactCanCoreUnitDyn
@@ -422,8 +454,9 @@ theorem diagProjSimulates_compactExtCoreDyn (d : ℕ) (hd : d ≤ 10)
   let uPhased : Unitary (2 ^ (mCanCore d + d)) :=
     (rSC.concat L.rCtrl10 (OneHotMux.disj_sysCat_ctrl_of L.hsc L.hac)).embedUnitary
       (UnsignedGivens.muxCtrlUnitary wPhased)
-  have hcFanEq : Lac2Fused184Select.fanoutActIdxCircuit 8 145 L.wOne L.rSelPair8 L.rOneHot145
-      (fun g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i) = cFan145 L := by
+  have hcFanEq : Lac2Fused184Select.fanoutActIdx145TreeCircuit L.wOne L.rSelPair8 L.rOneHot145
+      (fun g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i)
+      (fun i ↦ rest14_ne_pair L 0 i) = cFan145 L := by
     unfold cFan145; rfl
   obtain ⟨cFanU, hcFanU⟩ : ∃ cFanU, (cFan145 L).eval = cFanU := ⟨_, rfl⟩
   obtain ⟨hnotC, hnotI, _, _⟩ := rSC145_not_mem L

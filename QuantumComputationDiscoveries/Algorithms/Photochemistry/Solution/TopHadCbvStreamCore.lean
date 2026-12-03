@@ -914,10 +914,8 @@ noncomputable def checkDetBoxForced (x0 y0 w rNumSq rScaleSq : Nat) (rawBox : Bo
             let y1s := SInt.mk false y1
             let bsSq := sMulFast bsSInt bsSInt
             forceSIntCBV
-              (sAddFast (sAddFast bsSq (sMin4Fast (sMulFast x0s wx0) (sMulFast x0s wx1)
-                  (sMulFast x1s wx0) (sMulFast x1s wx1)))
-                        (sMin4Fast (sMulFast y0s wy0) (sMulFast y0s wy1) (sMulFast y1s wy0)
-                            (sMulFast y1s wy1)))
+              (sAddFast (sAddFast bsSq (minCoordProduct x0 w wx0 wx1))
+                        (minCoordProduct y0 w wy0 wy1))
               (fun dotMin =>
                 @Bool.rec (fun _ => Bool) false
                   (forceSIntCBV (sintMaxFast (sAbsFast (sSubFast x0s wx1))
@@ -946,8 +944,8 @@ theorem checkDetBoxForced_eq (x0 y0 w rNumSq rScaleSq : Nat) (rawBox : Box2DS) (
     rcases applyD8Box rawBox sym with ⟨wx0, wx1, wy0, wy1⟩
     simp only [forceSIntCBV_eq, show sMulFast bsSInt bsSInt =
         sMul boxScaleS boxScaleS from rfl,
-      sAddFast_eq, sSubFast_eq, sMulFast_eq, sAbsFast_eq,
-      sMin4Fast_eq, sintMaxFast_eq2, sPosFast_eq, bool_rec_false_eq_and]
+      sAddFast_eq, sSubFast_eq, sAbsFast_eq,
+      minCoordProduct_eq, sintMaxFast_eq2, sPosFast_eq, bool_rec_false_eq_and]
     obtain ⟨_, hdx⟩ := sintMax_sAbs_eq_mk (sSub ⟨false, x0⟩ wx1) (sSub ⟨false, Nat.add x0 w⟩ wx0)
     obtain ⟨_, hdy⟩ := sintMax_sAbs_eq_mk (sSub ⟨false, y0⟩ wy1) (sSub ⟨false, Nat.add y0 w⟩ wy0)
     rw [hdx, hdy]
@@ -1188,8 +1186,7 @@ noncomputable def checkDetBox1DFast (x0 w rNumSq rScaleSq : Nat) (rawBox : Box2D
         forceSIntCBV (sMulFast bs bs) (fun bsSq =>
           forceSIntCBV
             (sAddFast bsSq
-              (sMin4Fast (sMulFast x0s wx0) (sMulFast x0s wx1) (sMulFast x1s wx0)
-                  (sMulFast x1s wx1)))
+              (minCoordProduct x0 w wx0 wx1))
             (fun dotMin =>
               @Bool.rec (fun _ => Bool) false
                 (forceSIntCBV
@@ -1215,8 +1212,8 @@ theorem checkDetBox1DFast_eq (x0 w rNumSq rScaleSq : Nat) (rawBox : Box2DS) (sym
   dsimp only
   rw [show Nat.blt sym (nat_lit 8) = Nat.blt sym 8 from rfl]
   simp only [forceSIntCBV_eq, show SInt.mk false (nat_lit 4503599627370496) = boxScaleS from rfl,
-    bool_rec_false_eq_and, sAddFast_eq, sSubFast_eq, sMulFast_eq, sAbsFast_eq, sMin4Fast_eq,
-        sintMaxFast_eq2, sPosFast_eq, sLeFast_eq]
+    bool_rec_false_eq_and, sAddFast_eq, sSubFast_eq, sMulFast_eq, sAbsFast_eq, minCoordProduct_eq,
+        sintMaxFast_eq2, sPosFast_eq, sLeFast_eq] <;> rfl
 
 /-- Certified 1D `c_top` prefix box (`tCap = 28 => tTop = 45 + 28 = 73 T`). -/
 def ValidTop1DBox (bx : Box2DS) : Prop :=

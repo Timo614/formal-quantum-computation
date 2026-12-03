@@ -79,10 +79,12 @@ private theorem sumAltPairs_unpackOuter_eq (x : ℕ) (xs : List ℕ) (j : ℕ) :
 `OuterWeights.unpackOuterEntry`
 to an exact `184`-item `10`-bit alias table for `wFast`. -/
 def checkOuterPackedWeights (wFast : ℕ → ℕ) (pList : List ℕ) : Bool :=
-  let pairs := OuterWeights.unpackAltPairs 256 184 1024 pList 0
+  OuterWeights.withForcedAltBinTrie
+    (OuterWeights.AltBinTrie.ofPairs 8 (OuterWeights.unpackAltPairs 256 184 1024 pList 0))
+    fun bins ↦
   Nat.beq pList.length 184 &&
   OuterWeights.allWithIdx (fun x raw ↦
-    Nat.beq ((raw / 256) % 1024 + OuterWeights.sumAltPairs x pairs) (wFast x)) pList 0
+    Nat.beq ((raw / 256) % 1024 + bins.get 8 x) (wFast x)) pList 0
 
 /-- Generic soundness bridge from `checkOuterPackedWeights wFast arr.toList = true` to
 `CoherentAlias.IsValidAliasTable 184 10 wOut`. -/
@@ -94,17 +96,23 @@ theorem isValidAliasTable_of_checkOuterPacked (arr : Array ℕ) (wFast : ℕ →
     CoherentAlias.IsValidAliasTable 184 10 wOut (fun i ↦ (tbl i).alt) (fun i ↦ (tbl i).keep) := by
   intro tbl
   unfold checkOuterPackedWeights at hchk
-  simp only [Bool.and_eq_true, Nat.beq_eq] at hchk
+  simp only [OuterWeights.withForcedAltBinTrie_eq, Bool.and_eq_true, Nat.beq_eq] at hchk
   have hsize : arr.size = 184 := by simpa [Array.length_toList] using hchk.1
   refine ⟨fun i ↦ Nat.le_of_lt (Nat.mod_lt _ (by decide)), fun x ↦ ?_⟩
   have hx : x.val < arr.size := by rw [hsize]; exact x.isLt
+  have hpairs : ∀ p ∈ OuterWeights.unpackAltPairs 256 184 1024 arr.toList 0, p.1 < 2 ^ 8 :=
+    fun p hp ↦ lt_trans
+      (OuterWeights.unpackAltPairs_fst_lt 256 184 1024 arr.toList 0
+        (by simp [Array.length_toList, hsize]) p hp)
+      (by decide)
   have hall : OuterWeights.allWithIdx (fun y raw ↦
       Nat.beq ((raw / 256) % 1024 +
-        OuterWeights.sumAltPairs y (OuterWeights.unpackAltPairs 256 184 1024 arr.toList 0))
-          (wFast y))
+        (OuterWeights.AltBinTrie.ofPairs 8
+          (OuterWeights.unpackAltPairs 256 184 1024 arr.toList 0)).get 8 y) (wFast y))
       arr.toList 0 = true := hchk.2
   have h := OuterWeights.allWithIdx_array_getD hall hx 0
-  simp only [Nat.beq_eq, sumAltPairs_unpackOuter_eq, hw x] at h
+  simp only [Nat.beq_eq, OuterWeights.AltBinTrie.get_ofPairs 8 _ x.val hpairs (by omega),
+    sumAltPairs_unpackOuter_eq, hw x] at h
   have h1 : (∑ i : Fin 184, if i = x then (tbl i).keep else 0) =
       ((arr.getD x.val 0) / 256) % 1024 := by
     simp [Finset.sum_ite_eq', tbl, OuterWeights.unpackOuterEntry]

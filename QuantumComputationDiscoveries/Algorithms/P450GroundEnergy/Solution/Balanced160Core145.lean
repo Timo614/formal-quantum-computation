@@ -15,6 +15,7 @@ limitations under the License.
 -/
 module
 
+public import QuantumComputationDiscoveries.Algorithms.P450GroundEnergy.Solution.Fanout145Tree
 public import QuantumComputationDiscoveries.Algorithms.P450GroundEnergy.Solution.MobiusZeroCmp20
 public import QuantumComputationDiscoveries.Algorithms.P450GroundEnergy.Solution.ZeroCmp20OuterAnfParam
 
@@ -731,12 +732,6 @@ theorem count_fanoutActIdxCircuit_toff {n : ℕ} (m G : ℕ) (wAct : Wire n) (rI
     (hOH_idx : ∀ i : Fin m, ∀ g : Fin G, rOneHot g ≠ rIdx i) :
     (fanoutActIdxCircuit m G wAct rIdx rOneHot hOH_act hOH_idx).count .TOFF = 0 := by
   simp [fanoutActIdxCircuit]
-/-- Computational-basis bit-assignment produced by `fanoutActIdxCircuit` on `ket β`. -/
-noncomputable def fanoutActIdxAssign {n : ℕ} (m G : ℕ) (wAct : Wire n) (rIdx : QRegister m n)
-    (rOneHot : QRegister G n) (β : BitAssignment n) : BitAssignment n :=
-  writeReg (Function.update β wAct (β wAct + ∑ g : Fin G, β (rOneHot g))) rIdx
-    (fun i => β (rIdx i) +
-      ∑ g : Fin G, if decide (g.val / 2 ^ i.val % 2 = 1) then β (rOneHot g) else 0)
 theorem ket_fanoutActIdxCircuit {n : ℕ} (m G : ℕ) (wAct : Wire n) (rIdx : QRegister m n)
     (rOneHot : QRegister G n) (hOH_act : ∀ g : Fin G, rOneHot g ≠ wAct)
     (hOH_idx : ∀ i : Fin m, ∀ g : Fin G, rOneHot g ≠ rIdx i)
@@ -5906,16 +5901,18 @@ theorem dDec145Dyn_step {Var : Type} [Fintype Var] [DecidableEq Var] {n : ℕ}
             (SubspaceStepU.xMeasUnload_circuit v w3 f3 hf3 _
               (StepEncK.czCircuit_eval_eq_phaseFlip _ _ _) hClean3)))))
 
-/-- Wrapper around the `8 × 145` active-index fanout circuit on `Phase2Bal161Layout`. -/
+/-- Wrapper around the `433`-CNOT binary parity-tree `8 × 145` active-index fanout circuit on
+`Phase2Bal161Layout`. -/
 noncomputable def cFan145 {n : ℕ} (L : Phase2Bal161Layout n) : Circuit n :=
-  Lac2Fused184Select.fanoutActIdxCircuit 8 145 L.wOne L.rSelPair8 L.rOneHot145
+  Lac2Fused184Select.fanoutActIdx145TreeCircuit L.wOne L.rSelPair8 L.rOneHot145
     (fun g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i)
+    (fun i ↦ rest14_ne_pair L 0 i)
 
 theorem ket_cFan145 {n : ℕ} (L : Phase2Bal161Layout n) (β : BitAssignment n) :
     (cFan145 L).eval.1.mulVec (OneHotSimulates.ket β) =
       OneHotSimulates.ket (Lac2Fused184Select.fanoutActIdxAssign 8 145 L.wOne L.rSelPair8
         L.rOneHot145 β) :=
-  Lac2Fused184Select.ket_fanoutActIdxCircuit 8 145 L.wOne L.rSelPair8 L.rOneHot145
+  Lac2Fused184Select.ket_fanoutActIdx145TreeCircuit L.wOne L.rSelPair8 L.rOneHot145
     (fun g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i)
     (fun i ↦ rest14_ne_pair L 0 i) β
 

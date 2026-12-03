@@ -820,13 +820,15 @@ def compactExtPre11Circuit (actFlipMask : Fin 145 → Bool) (negMask : Fin 145 �
     (mCanCore 11 + 11) :=
   let L := extCanLayout11
   Circuit.seq (flipAct145Circuit actFlipMask L) (Circuit.seq (Circuit.X L.wOne) (Circuit.seq
-      (zMaskAct145Circuit negMask L) (Lac2Fused184Select.fanoutActIdxCircuit 8 145 L.wOne
-      L.rSelPair8 L.rOneHot145 (fun g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i))))
+      (zMaskAct145Circuit negMask L) (Lac2Fused184Select.fanoutActIdx145TreeCircuit L.wOne
+      L.rSelPair8 L.rOneHot145 (fun g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i)
+      (fun i ↦ rest14_ne_pair L 0 i))))
 /-- Post-cascade Clifford glue on `extCanLayout11`. -/
 def compactExtPost11Circuit (actFlipMask : Fin 145 → Bool) : Circuit (mCanCore 11 + 11) :=
   let L := extCanLayout11
-  Circuit.seq (Lac2Fused184Select.fanoutActIdxCircuit 8 145 L.wOne L.rSelPair8 L.rOneHot145 (fun
-      g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i)) (Circuit.seq (Circuit.X L.wOne)
+  Circuit.seq (Lac2Fused184Select.fanoutActIdx145TreeCircuit L.wOne L.rSelPair8 L.rOneHot145
+      (fun g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i)
+      (fun i ↦ rest14_ne_pair L 0 i)) (Circuit.seq (Circuit.X L.wOne)
       (flipAct145Circuit actFlipMask L))
 theorem inLeft_compactExtGlue11 (actFlipMask : Fin 145 → Bool) (negMask : Fin 145 → Bool) :
     inLeftDynB (mCanCore 11) 11 (dEnc145Dyn () extCanLayout11) = true ∧ inLeftCircuitB (mCanCore 11)
@@ -841,10 +843,11 @@ theorem inLeft_compactExtGlue11 (actFlipMask : Fin 145 → Bool) (negMask : Fin 
   have hPh : L.wPh.val < mCanCore 11 := by decide +kernel
   have hFlip : inLeftCircuitB (mCanCore 11) 11 (flipAct145Circuit actFlipMask L) = true :=
     inLeftCircuitB_cnotMaskReg _ _ 145 _ _ _ _ hOH hAct
-  have hFan : inLeftCircuitB (mCanCore 11) 11 (Lac2Fused184Select.fanoutActIdxCircuit 8 145
-    L.wOne L.rSelPair8 L.rOneHot145 (fun g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i))
-    = true := inLeftCircuitB_seq (inLeftCircuitB_xorFiltered _ _ 145 _ _ _ _ hOH hOne)
-    (inLeftCircuitB_xorOneHot _ _ 8 145 _ _ _ hPair hOH)
+  have hFan : inLeftCircuitB (mCanCore 11) 11
+      (Lac2Fused184Select.fanoutActIdx145TreeCircuit L.wOne L.rSelPair8 L.rOneHot145
+        (fun g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i)
+        (fun i ↦ rest14_ne_pair L 0 i)) = true :=
+    inLeftCircuitB_fanoutActIdx145Tree _ _ _ _ _ _ _ _ hOne hPair hOH
   have hZ : inLeftCircuitB (mCanCore 11) 11 (zMaskAct145Circuit negMask L) = true := by
     simp [zMaskAct145Circuit, CircuitModular.UnsignedGivens.czCircuit, inLeftCircuitB,
       inLeftCircuitB_cnotMaskReg _ _ 145 _ _ _ _ hOH hPh, hPh, hAct]

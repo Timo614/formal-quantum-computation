@@ -82,7 +82,7 @@ theorem count_compactCanCore11UnitDyn_toff (actFlipMask : Fin 145 → Bool) (orb
   have hX : (Circuit.X extCanLayout11.wOne).count .TOFF = 0 := rfl
   simp only [DynamicCircuit.count, DynamicCircuit.count_onRegister, Circuit.count_seq,
     count_dEnc145Dyn_toff, count_dDec145Dyn_toff, count_flipAct145Circuit_toff,
-    count_zMaskAct145Circuit_toff, Lac2Fused184Select.count_fanoutActIdxCircuit_toff,
+    count_zMaskAct145Circuit_toff, Lac2Fused184Select.count_fanoutActIdx145TreeCircuit_toff,
     count_topZeroLac2CascadeCtrl11Dyn_toff, hX]
 theorem count_compactCanCore11UnitDyn_t (actFlipMask : Fin 145 → Bool) (orbitalOf : Fin 145 → Bool →
     Fin 319) (negMask : Fin 145 → Bool) : (compactCanCore11UnitDyn actFlipMask orbitalOf
@@ -93,7 +93,7 @@ theorem count_compactCanCore11UnitDyn_t (actFlipMask : Fin 145 → Bool) (orbita
   have hX : (Circuit.X extCanLayout11.wOne).count .T = 0 := rfl
   simp only [DynamicCircuit.count, DynamicCircuit.count_onRegister, Circuit.count_seq,
     count_dEnc145Dyn_t, count_dDec145Dyn_t, count_flipAct145Circuit_t, count_zMaskAct145Circuit_t,
-    Lac2Fused184Select.count_fanoutActIdxCircuit_t, count_topZeroLac2CascadeCtrl11Dyn_t, hX]
+    Lac2Fused184Select.count_fanoutActIdx145TreeCircuit_t, count_topZeroLac2CascadeCtrl11Dyn_t, hX]
 theorem diagProjSimulates_compactExtCore11Dyn (actFlipMask : Fin 145 → Bool) (orbitalOf : Fin 145 →
     Bool → Fin 319) (negMask : Fin 145 → Bool) :
     let L := extCanLayout11
@@ -152,9 +152,11 @@ theorem diagProjSimulates_compactExtCore11Dyn (actFlipMask : Fin 145 → Bool) (
   let uPhased : Unitary (2 ^ (mCanCore 11 + 11)) := (rSC.concat L.rCtrl10
     (OneHotMux.disj_sysCat_ctrl_of
     L.hsc L.hac)).embedUnitary (UnsignedGivens.muxCtrlUnitary wPhased)
-  have hcFanEq : Lac2Fused184Select.fanoutActIdxCircuit 8 145 L.wOne L.rSelPair8 L.rOneHot145 (fun
-      g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i) = cFan145 L := by unfold cFan145
-                                                                                 rfl
+  have hcFanEq : Lac2Fused184Select.fanoutActIdx145TreeCircuit L.wOne L.rSelPair8 L.rOneHot145
+      (fun g ↦ oh145_ne_rest L g 0) (fun i g ↦ oh145_ne_pair L g i)
+      (fun i ↦ rest14_ne_pair L 0 i) = cFan145 L := by
+    unfold cFan145
+    rfl
   obtain ⟨cFanU, hcFanU⟩ : ∃ cFanU, (cFan145 L).eval = cFanU := ⟨_, rfl⟩
   obtain ⟨hnotC, hnotI, _, _⟩ := rSC145_not_mem L
   have hsWr (β : BitAssignment (mCanCore 11 + 11)) (l : Fin (2 ^ (58 + 11))) : sValid145 L
